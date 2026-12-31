@@ -11,10 +11,14 @@ import re
 import threading
 from urllib.parse import parse_qs, unquote, urlparse
 
+from recruit_bot import auth as supabase_auth
+from recruit_bot import realtime as supabase_realtime
+from recruit_bot import storage as supabase_storage
 from recruit_bot.config import AdminSettings, TZ, load_admin_settings, update_env_file
 from recruit_bot.content import EMAIL_RE, FIELD_LABELS
 from recruit_bot.db import (
     add_slot,
+    connect,
     create_job,
     decide_app,
     delete_job,
@@ -88,6 +92,30 @@ CONNECTOR_FIELDS: dict[str, list[dict]] = {
         {"key": "LINKEDIN_ORGANIZATION_ID", "label": "Organization ID (optional)", "type": "text", "required": False},
     ],
 }
+def _supabase_status(settings: AdminSettings) -> dict:
+    """Check each Supabase service the app is wired to."""
+    db_status = {
+        "configured": True,
+        "ok": False,
+        "engine": "postgres" if _env_get("DATABASE_URL") else "sqlite",
+    }
+    try:
+        with connect(settings.db_path) as conn:
+            conn.execute("SELECT 1")
+        db_status["ok"] = True
+    except Exception as exc:  # pragma: no cover - depends on database
+        db_status["detail"] = str(exc)[:200]
+    return {
+        "postgres": db_status,
+        "auth": {
+            "configured": supabase_auth.is_configured(),
+            "ok": supabase_auth.is_configured(),
+        },
+        "objectStorage": supabase_storage.status(),
+        "realtime": supabase_realtime.status(settings.db_path),
+    }
+
+
 _write_lock = threading.Lock()
 
 
@@ -220,20 +248,56 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
     dist_resolved = settings.dist_dir.resolve()
 
     class AdminHandler(BaseHTTPRequestHandler):
+        def _allowed_origin(self) -> str:
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return ""
+            allowed = [
+                item.strip()
+                for item in _env_get("ADMIN_CORS_ORIGIN").split(",")
+                if item.strip()
+            ]
+            if "*" in allowed:
+                return "*"
+            return origin if origin in allowed else ""
+
+        def _send_cors_headers(self) -> None:
+            origin = self._allowed_origin()
+            if not origin:
+                return
+            self.send_header("Access-Control-Allow-Origin", origin)
+            if origin != "*":
+                self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self._send_cors_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def send_json(self, code: int, payload: dict) -> None:
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(data)
 
         def _is_authed(self) -> bool:
-            if not settings.password:
-                return False
             provided = self.headers.get("X-Admin-Key", "")
-            return hmac.compare_digest(provided, settings.password)
+            if settings.password and provided and hmac.compare_digest(provided, settings.password):
+                return True
+            auth_header = self.headers.get("Authorization", "")
+            if auth_header.lower().startswith("bearer "):
+                claims = supabase_auth.verify_token(auth_header[7:].strip())
+                if claims:
+                    self._auth_claims = claims
+                    return True
+            return False
 
         def _read_json_body(self, max_bytes: int = 100_000) -> tuple[dict | None, tuple[int, str] | None]:
             try:
@@ -267,6 +331,25 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
             parsed = urlparse(self.path)
             path = parsed.path
             query = parse_qs(parsed.query)
+
+            if path == "/api/health":
+                engine = "postgres" if _env_get("DATABASE_URL") else "sqlite"
+                return self.send_json(200, {"ok": True, "db": engine})
+
+            if path == "/api/supabase/status":
+                if not self._require_auth():
+                    return
+                return self.send_json(200, {"services": _supabase_status(settings)})
+
+            if path == "/api/exports":
+                if not self._require_auth():
+                    return
+                try:
+                    exports = supabase_storage.list_exports()
+                except Exception:
+                    log.exception("list exports failed")
+                    return self.send_json(502, {"error": "Object storage is unavailable."})
+                return self.send_json(200, {"exports": exports, "configured": supabase_storage.is_configured()})
 
             if path == "/api/overview":
                 if not self._require_auth():
@@ -362,11 +445,20 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
                 if not self._require_auth():
                     return
                 data = export_csv_bytes(settings.db_path)
+                archive_key = ""
+                try:
+                    archive_key = supabase_storage.archive_export_csv(data) or ""
+                except Exception:
+                    log.exception("export archive upload failed")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/csv; charset=utf-8")
                 self.send_header("Content-Disposition", 'attachment; filename="applications.csv"')
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "no-store")
+                if archive_key:
+                    self.send_header("X-Export-Archive", archive_key)
+                self._send_cors_headers()
+                self.send_header("Access-Control-Expose-Headers", "X-Export-Archive, Content-Disposition")
                 self.end_headers()
                 self.wfile.write(data)
                 return
@@ -833,6 +925,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = load_admin_settings()
     init_db(settings.db_path, faq_path=settings.faq_path)
+    for note in supabase_realtime.ensure_setup(settings.db_path):
+        log.info("Supabase Realtime setup: %s", note)
     if not (settings.dist_dir / "index.html").is_file():
         log.warning("admin/dist is missing. Run: cd admin && npm run build")
     log.info("Admin dashboard: http://localhost:%s", settings.port)

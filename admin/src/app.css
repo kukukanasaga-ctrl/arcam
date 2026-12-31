@@ -234,6 +234,18 @@ a:hover { text-decoration: underline; }
   padding: 28px 28px 56px;
 }
 
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #2a2f3a);
+  font-size: 12px;
+  opacity: 0.85;
+}
+
 .page-header {
   display: flex;
   align-items: flex-start;

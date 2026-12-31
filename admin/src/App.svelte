@@ -1,6 +1,8 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { createApiClient } from './lib/api.js';
+  import { startLiveSubscription } from './lib/realtime.js';
+  import { supabase } from './lib/supabase.js';
   import Login from './lib/Login.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import ThemeToggle from './lib/ThemeToggle.svelte';
@@ -103,11 +105,57 @@
   });
 
   let searchTimer;
+  let liveStatus = $state('');
+  let liveStops = [];
+  let liveRefreshTimer;
 
   const { api, download } = createApiClient({
     getKey: () => key,
     onUnauthorized: logout,
   });
+
+  function stopLiveUpdates() {
+    clearTimeout(liveRefreshTimer);
+    for (const stop of liveStops) {
+      try {
+        stop();
+      } catch {}
+    }
+    liveStops = [];
+    liveStatus = '';
+  }
+
+  function startLiveUpdates() {
+    stopLiveUpdates();
+    const refreshApps = () => {
+      clearTimeout(liveRefreshTimer);
+      liveRefreshTimer = setTimeout(() => {
+        Promise.all([loadOverview(), loadApps(), loadAppDirectory()]).catch((e) => {
+          error = e.message;
+        });
+      }, 250);
+    };
+    liveStops.push(
+      startLiveSubscription({
+        name: 'apps',
+        token: key,
+        onChange: refreshApps,
+        onStatus: (s) => {
+          if (s !== 'error') liveStatus = s;
+        },
+      }),
+    );
+    liveStops.push(
+      startLiveSubscription({
+        name: 'messages',
+        token: key,
+        onChange: () => {
+          loadMessages().catch(() => {});
+        },
+        onStatus: () => {},
+      }),
+    );
+  }
 
   function toggleTheme() {
     theme = theme === 'dark' ? 'light' : 'dark';
@@ -232,6 +280,7 @@
     try {
       await Promise.all([loadOverview(), loadApps(), loadContent(), loadMessages(), loadAppDirectory()]);
       loaded = true;
+      startLiveUpdates();
     } catch (e) {
       error = e.message;
     }
@@ -249,6 +298,10 @@
   }
 
   function logout() {
+    stopLiveUpdates();
+    try {
+      supabase?.auth.signOut();
+    } catch {}
     key = '';
     loaded = false;
     overview = null;
@@ -693,6 +746,8 @@
   onMount(() => {
     if (key) loadAll();
   });
+
+  onDestroy(stopLiveUpdates);
 </script>
 
 {#if !loaded}
@@ -727,6 +782,12 @@
             <div class="sub">{pageSub}</div>
           </div>
         </header>
+      {/if}
+      {#if liveStatus}
+        <div class="live-pill" title="Supabase Realtime live updates">
+          <span class="status-dot"></span>
+          {liveStatus === 'live' ? 'Live updates on' : `Live: ${liveStatus}`}
+        </div>
       {/if}
 
       {#if view === 'overview'}

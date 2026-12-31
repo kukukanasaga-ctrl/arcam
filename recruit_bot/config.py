@@ -117,9 +117,10 @@ def load_bot_settings() -> BotSettings:
 def load_admin_settings() -> AdminSettings:
     """Load and validate environment settings required for the admin web server."""
     load_env()
+    port_raw = os.getenv("PORT", "").strip() or os.getenv("ADMIN_PORT", "").strip()
     return AdminSettings(
         password=_require_env("ADMIN_PASSWORD"),
-        port=int(os.getenv("ADMIN_PORT", str(DEFAULT_ADMIN_PORT))),
+        port=int(port_raw or str(DEFAULT_ADMIN_PORT)),
         bot_token=os.getenv("BOT_TOKEN", "").strip(),
         open_date=_optional_date("OPEN_DATE"),
         deadline=_optional_date("DEADLINE"),

@@ -1,0 +1,92 @@
+# Render Blueprint for the ARC Recruitment Bot.
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Apply this file in Render: New > Blueprint > pick the repo.
+# Fill in the secret environment variables in the Render Dashboard when asked.
+
+services:
+  # Admin API and login endpoint for the dashboard. The Svelte UI is on Vercel.
+  - type: web
+    name: recruit-admin
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python admin_server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: uploads
+      - key: ADMIN_AUTH_EMAILS
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Comma-separated list of browser origins allowed to call this API,
+      # for example: https://your-project.vercel.app
+      - key: ADMIN_CORS_ORIGIN
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: OPEN_DATE
+        sync: false
+      - key: DEADLINE
+        sync: false
+      - key: COHORTS_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: FACEBOOK_ACCESS_TOKEN
+        sync: false
+      - key: FACEBOOK_PAGE_ID
+        sync: false
+      - key: LINKEDIN_ACCESS_TOKEN
+        sync: false
+      - key: LINKEDIN_ORGANIZATION_ID
+        sync: false
+
+  # Telegram bot: long polling and scheduled jobs.
+  # Background workers need a paid instance on Render (starter plan).
+  - type: worker
+    name: recruit-bot
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_CHAT_ID
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: OPEN_DATE
+        sync: false
+      - key: DEADLINE
+        sync: false
+      - key: COHORTS_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false

@@ -1,10 +1,18 @@
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+function isJwt(value) {
+  return typeof value === 'string' && value.split('.').length === 3;
+}
+
 export function createApiClient({ getKey, onUnauthorized }) {
   async function request(path, opts = {}) {
-    const res = await fetch(path, {
+    const key = getKey();
+    const res = await fetch(`${API_BASE}${path}`, {
       ...opts,
       headers: {
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-        'X-Admin-Key': getKey(),
+        ...(key ? { 'X-Admin-Key': key } : {}),
+        ...(isJwt(key) ? { Authorization: `Bearer ${key}` } : {}),
         ...(opts.headers || {}),
       },
     });
@@ -22,7 +30,9 @@ export function createApiClient({ getKey, onUnauthorized }) {
     if (!res.ok) {
       const fallback =
         res.status >= 500
-          ? 'Cannot reach the admin server. Start admin_server.py (port 8080) and open http://localhost:8080.'
+          ? API_BASE
+            ? 'Cannot reach the admin server. Check VITE_API_BASE_URL and the server status.'
+            : 'Cannot reach the admin server. Start admin_server.py (port 8080) and open http://localhost:8080.'
           : 'Request failed.';
       throw new Error(data.error || fallback);
     }

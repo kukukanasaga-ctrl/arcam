@@ -1,4 +1,9 @@
-"""Shared SQLite database access, schema setup, migrations, and queries."""
+"""Shared database access, schema setup, migrations, and queries.
+
+Uses SQLite (the file at ``data/recruit.db``) by default, and PostgreSQL
+(Supabase) when the ``DATABASE_URL`` environment variable is set for the default
+database path. A custom ``db_path`` (used by tests) always stays on SQLite.
+"""
 
 from contextlib import contextmanager
 import csv
@@ -7,15 +12,20 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import tempfile
+import threading
 from typing import Iterator
 
-from recruit_bot.config import DB_PATH, PREREG_PATH, TZ
+from recruit_bot.config import DB_PATH, PREREG_PATH, TZ, load_env
 from recruit_bot.content import DEFAULT_JOB
 
 log = logging.getLogger("recruit.db")
+
+_env_lock = threading.Lock()
+_env_loaded = False
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS people(
@@ -169,9 +179,164 @@ def faq_warnings(content: str) -> list[str]:
     return warnings
 
 
+def _database_url(db_path: Path, unpooled: bool = False) -> str:
+    """Return DATABASE_URL when the default database path maps to Postgres.
+
+    Schema setup and migrations use ``DATABASE_URL_UNPOOLED`` (direct
+    connection) when it is set; normal queries keep the pooled URL.
+    """
+    try:
+        if Path(db_path).resolve() != DB_PATH.resolve():
+            return ""
+    except OSError:
+        return ""
+    global _env_loaded
+    with _env_lock:
+        if not _env_loaded:
+            load_env()
+            _env_loaded = True
+    if unpooled:
+        direct = os.getenv("DATABASE_URL_UNPOOLED", "").strip()
+        if direct:
+            return direct
+    return os.getenv("DATABASE_URL", "").strip()
+
+
+def is_postgres(db_path: Path = DB_PATH) -> bool:
+    """True when the default database path uses DATABASE_URL (Postgres)."""
+    return bool(_database_url(db_path))
+
+
+class _PgRow(dict):
+    """Dict row that also accepts integer index access, like sqlite3.Row."""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class _PgCursor:
+    def __init__(self, cur, lastrowid=None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+
+    @property
+    def rowcount(self) -> int:
+        return self._cur.rowcount
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is None:
+            return None
+        return _PgRow(row) if isinstance(row, dict) else row
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        return [_PgRow(r) if isinstance(r, dict) else r for r in rows]
+
+    def __iter__(self):
+        for row in self._cur.fetchall():
+            yield _PgRow(row) if isinstance(row, dict) else row
+
+
+_PG_AUTO_ID_TABLE = re.compile(
+    r"^\s*INSERT\s+INTO\s+(jobs|slots|apps|messages)\b", re.IGNORECASE
+)
+_INSERT_OR_IGNORE = re.compile(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", re.IGNORECASE)
+
+
+def _to_pg_sql(sql: str) -> tuple[str, bool]:
+    """Convert SQLite SQL to Postgres SQL and report if the new id is needed."""
+    ignore = bool(_INSERT_OR_IGNORE.match(sql))
+    if ignore:
+        sql = _INSERT_OR_IGNORE.sub("INSERT INTO ", sql, count=1)
+    sql = sql.replace("?", "%s")
+    if ignore and "ON CONFLICT" not in sql.upper():
+        sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+    wants_id = bool(_PG_AUTO_ID_TABLE.match(sql)) and not ignore and "RETURNING" not in sql.upper()
+    return sql, wants_id
+
+
+class _PgConnection:
+    """Small sqlite3-like wrapper around a psycopg connection."""
+
+    is_postgres = True
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def execute(self, sql: str, params: tuple | list = ()) -> _PgCursor:
+        pg_sql, wants_id = _to_pg_sql(sql)
+        cur = self._raw.cursor()
+        if wants_id:
+            pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+        cur.execute(pg_sql, tuple(params) if params else None)
+        lastrowid = None
+        if wants_id:
+            row = cur.fetchone()
+            if row is not None:
+                lastrowid = row.get("id") if isinstance(row, dict) else row[0]
+        return _PgCursor(cur, lastrowid=lastrowid)
+
+    def executescript(self, script: str) -> None:
+        cur = self._raw.cursor()
+        for statement in script.split(";"):
+            stmt = statement.strip()
+            if stmt:
+                cur.execute(stmt)
+        cur.close()
+
+    def commit(self) -> None:
+        self._raw.commit()
+
+    def rollback(self) -> None:
+        self._raw.rollback()
+
+    def close(self) -> None:
+        self._raw.close()
+
+
+def _pg_schema() -> str:
+    """SCHEMA_SQL adapted for Postgres: identity ids and no SQLite-only types."""
+    return re.sub(
+        r"\bid INTEGER PRIMARY KEY(?: AUTOINCREMENT)?",
+        "id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY",
+        SCHEMA_SQL,
+    )
+
+
+def _open_postgres(url: str) -> _PgConnection:
+    try:
+        import psycopg
+        from psycopg.rows import dict_row
+    except ImportError as exc:  # pragma: no cover - depends on environment
+        raise RuntimeError(
+            "DATABASE_URL is set but psycopg is not installed. Run: pip install -r requirements.txt"
+        ) from exc
+    # prepare_threshold=None keeps the pooled Supabase connection safe for Supavisor.
+    raw = psycopg.connect(url, row_factory=dict_row, prepare_threshold=None)
+    return _PgConnection(raw)
+
+
 @contextmanager
-def connect(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
-    """Open a WAL-friendly SQLite connection, commit on success, and always close it."""
+def connect(db_path: Path = DB_PATH, direct: bool = False) -> Iterator:
+    """Open a database connection, commit on success, and always close it.
+
+    ``direct=True`` prefers ``DATABASE_URL_UNPOOLED`` for schema/migrations.
+    """
+    url = _database_url(db_path, unpooled=direct)
+    if url:
+        conn = _open_postgres(url)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=10)
     conn.row_factory = sqlite3.Row
@@ -419,17 +584,22 @@ def format_faq_markdown(data: dict) -> str:
 
 def init_db(db_path: Path = DB_PATH, faq_path: Path | None = None) -> None:
     """Create tables if missing, enable WAL mode, and migrate legacy schemas."""
-    with connect(db_path) as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(SCHEMA_SQL)
-        _ensure_apps_multi_job_schema(conn)
-        _ensure_slots_multi_booking_schema(conn)
-    migrate_jobs(db_path, faq_path=faq_path)
+    with connect(db_path, direct=True) as conn:
+        if getattr(conn, "is_postgres", False):
+            # Serialize startup schema setup when both Render services start together.
+            conn.execute("SELECT pg_advisory_xact_lock(7421)")
+            conn.executescript(_pg_schema())
+        else:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA_SQL)
+            _ensure_apps_multi_job_schema(conn)
+            _ensure_slots_multi_booking_schema(conn)
+    migrate_jobs(db_path, faq_path=faq_path, direct=True)
 
 
-def migrate_jobs(db_path: Path = DB_PATH, faq_path: Path | None = None) -> bool:
+def migrate_jobs(db_path: Path = DB_PATH, faq_path: Path | None = None, direct: bool = False) -> bool:
     """Promote legacy single-job settings + faq.md into Job #1 once."""
-    with connect(db_path) as conn:
+    with connect(db_path, direct=direct) as conn:
         count = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
         if count > 0:
             return False

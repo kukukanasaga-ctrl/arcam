@@ -1,3 +1,5 @@
 python-telegram-bot[job-queue]>=21,<23
 httpx
 python-dotenv
+psycopg[binary]>=3.2
+PyJWT[crypto]>=2.8

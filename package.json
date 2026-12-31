@@ -1,0 +1,8 @@
+{
+  "scripts": {
+    "build": "npm --prefix admin run build"
+  },
+  "devDependencies": {
+    "supabase": "^3.8.0"
+  }
+}

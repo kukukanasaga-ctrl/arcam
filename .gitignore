@@ -16,3 +16,5 @@ data/preregistered.csv
 # Admin frontend
 admin/node_modules/
 admin/dist/
+.neon
+node_modules/
