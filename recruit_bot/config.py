@@ -118,8 +118,13 @@ def load_admin_settings() -> AdminSettings:
     """Load and validate environment settings required for the admin web server."""
     load_env()
     port_raw = os.getenv("PORT", "").strip() or os.getenv("ADMIN_PORT", "").strip()
+    password = os.getenv("ADMIN_PASSWORD", "").strip()
+    if not password and not os.getenv("ALLOW_EMPTY_ADMIN_PASSWORD"):
+        raise SystemExit(
+            "ADMIN_PASSWORD is missing. Add it to the Render environment or to .env"
+        )
     return AdminSettings(
-        password=_require_env("ADMIN_PASSWORD"),
+        password=password,
         port=int(port_raw or str(DEFAULT_ADMIN_PORT)),
         bot_token=os.getenv("BOT_TOKEN", "").strip(),
         open_date=_optional_date("OPEN_DATE"),

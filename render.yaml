@@ -1,11 +1,12 @@
 # Render Blueprint for the ARC Recruitment Bot.
-# Docs: https://render.com/docs/blueprint-spec
 #
-# Apply this file in Render: New > Blueprint > pick the repo.
-# Fill in the secret environment variables in the Render Dashboard when asked.
+# The live web service (recruit-admin) was created with the Render CLI, not by a
+# Blueprint sync, so this file is for reference. If you recreate the service from
+# this file, set ADMIN_PASSWORD in the Render Dashboard (render.yaml leaves it blank).
+#
+# The admin API serves the Svelte dashboard from admin/dist and calls Supabase.
 
 services:
-  # Admin API and login endpoint for the dashboard. The Svelte UI is on Vercel.
   - type: web
     name: recruit-admin
     runtime: python
@@ -24,8 +25,6 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: SUPABASE_JWT_SECRET
-        sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: uploads
       - key: ADMIN_AUTH_EMAILS
@@ -33,7 +32,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       # Comma-separated list of browser origins allowed to call this API,
-      # for example: https://your-project.vercel.app
+      # for example: https://recruit-admin-six.vercel.app
       - key: ADMIN_CORS_ORIGIN
         sync: false
       - key: BOT_TOKEN
