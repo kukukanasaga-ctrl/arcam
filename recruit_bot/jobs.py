@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import logging
 
 from recruit_bot.config import BotSettings, TZ
-from recruit_bot.db import connect
+from recruit_bot.db import claim_pending_email, connect, finish_queued_email
 from recruit_bot.formatting import report_text
 from recruit_bot.mailer import send_email
 
@@ -82,6 +82,25 @@ async def remind_interviews(ctx) -> None:
         )
         with connect(settings.db_path) as conn:
             conn.execute("UPDATE slots SET reminded=1 WHERE id=?", (slot["id"],))
+
+
+async def deliver_emails(ctx) -> None:
+    """Send emails queued by the admin API (Render blocks outbound SMTP)."""
+    settings: BotSettings = ctx.bot_data["settings"]
+    for _ in range(10):
+        item = claim_pending_email(settings.db_path)
+        if not item:
+            return
+        try:
+            await asyncio.to_thread(
+                send_email, item["recipient"], item["subject"], item["body"], settings
+            )
+        except Exception as exc:
+            log.exception("queued email #%s failed", item["id"])
+            finish_queued_email(item["id"], False, str(exc), settings.db_path)
+        else:
+            finish_queued_email(item["id"], True, "", settings.db_path)
+            log.info("queued email #%s sent to %s", item["id"], item["recipient"])
 
 
 async def weekly(ctx) -> None:

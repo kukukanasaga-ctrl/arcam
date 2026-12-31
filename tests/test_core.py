@@ -65,6 +65,28 @@ class CoreTests(unittest.TestCase):
         csv_path.write_text("name,email,source\nA,a@example.com,fb\nB,A@EXAMPLE.COM,tg\n", encoding="utf-8-sig")
         self.assertEqual(import_people(csv_path, self.db_path), 1)
 
+    def test_email_outbox_queue_claim_finish(self):
+        from recruit_bot.db import (
+            claim_pending_email,
+            finish_queued_email,
+            get_queued_email,
+            queue_email,
+            reset_stale_emails,
+        )
+
+        email_id = queue_email("a@example.com", "Subject", "Body", self.db_path)
+        self.assertEqual(get_queued_email(email_id, self.db_path)["status"], "pending")
+        claimed = claim_pending_email(self.db_path)
+        self.assertEqual(claimed["id"], email_id)
+        self.assertEqual(claimed["recipient"], "a@example.com")
+        self.assertEqual(get_queued_email(email_id, self.db_path)["status"], "sending")
+        self.assertIsNone(claim_pending_email(self.db_path))
+        self.assertEqual(reset_stale_emails(self.db_path), 1)
+        self.assertEqual(get_queued_email(email_id, self.db_path)["status"], "pending")
+        finish_queued_email(email_id, True, "", self.db_path)
+        self.assertEqual(get_queued_email(email_id, self.db_path)["status"], "sent")
+        self.assertIsNone(claim_pending_email(self.db_path))
+
     def test_formatting_and_csv_injection_neutralization(self):
         self.assertEqual(md_to_html("**Bold** <tag>"), "<b>Bold</b> &lt;tag&gt;")
         block = screen_block(7, {"full_name": "Dara", "idea": "EdTech"}, "SUMMARY\n- Good")

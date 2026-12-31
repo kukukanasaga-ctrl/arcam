@@ -90,6 +90,16 @@ CREATE TABLE IF NOT EXISTS settings(
   key TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS email_outbox(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipient TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT '',
+  sent_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 JOB_FIELD_KEYS = (
@@ -241,7 +251,7 @@ class _PgCursor:
 
 
 _PG_AUTO_ID_TABLE = re.compile(
-    r"^\s*INSERT\s+INTO\s+(jobs|slots|apps|messages)\b", re.IGNORECASE
+    r"^\s*INSERT\s+INTO\s+(jobs|slots|apps|messages|email_outbox)\b", re.IGNORECASE
 )
 _INSERT_OR_IGNORE = re.compile(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", re.IGNORECASE)
 
@@ -1535,3 +1545,64 @@ def mark_messages_read(db_path: Path = DB_PATH, chat_id: int | None = None) -> N
         conn.execute(
             "UPDATE messages SET read=1 WHERE chat_id=? AND direction='in'", (int(chat_id),)
         )
+
+
+def queue_email(
+    recipient: str, subject: str, body: str, db_path: Path = DB_PATH
+) -> int:
+    """Queue an email for the bot process to deliver over SMTP."""
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT INTO email_outbox(recipient, subject, body, status, error, created_at, sent_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (recipient, subject, body, "pending", "", _now_iso(), ""),
+        )
+        return int(cur.lastrowid)
+
+
+def get_queued_email(email_id: int, db_path: Path = DB_PATH) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM email_outbox WHERE id=?", (int(email_id),)).fetchone()
+    return dict(row) if row else None
+
+
+def claim_pending_email(db_path: Path = DB_PATH) -> dict | None:
+    """Atomically claim the oldest pending email, returning it or None."""
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM email_outbox WHERE status='pending' ORDER BY id LIMIT 1"
+        ).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        cur = conn.execute(
+            "UPDATE email_outbox SET status='sending' WHERE id=? AND status='pending'",
+            (item["id"],),
+        )
+        if cur.rowcount == 0:
+            return None
+        return item
+
+
+def finish_queued_email(
+    email_id: int, ok: bool, error: str = "", db_path: Path = DB_PATH
+) -> None:
+    with connect(db_path) as conn:
+        conn.execute(
+            "UPDATE email_outbox SET status=?, error=?, sent_at=? WHERE id=?",
+            (
+                "sent" if ok else "failed",
+                "" if ok else error[:500],
+                _now_iso() if ok else "",
+                int(email_id),
+            ),
+        )
+
+
+def reset_stale_emails(db_path: Path = DB_PATH) -> int:
+    """Return interrupted 'sending' emails to pending so they are retried."""
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE email_outbox SET status='pending' WHERE status='sending'"
+        )
+        return int(cur.rowcount or 0)

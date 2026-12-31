@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import threading
+import time
 from urllib.parse import parse_qs, unquote, urlparse
 
 from recruit_bot import realtime as supabase_realtime
@@ -29,6 +30,7 @@ from recruit_bot.db import (
     get_job_payload,
     get_open_slots,
     get_overview,
+    get_queued_email,
     init_db,
     list_apps,
     list_jobs,
@@ -38,6 +40,7 @@ from recruit_bot.db import (
     mark_messages_read,
     list_slots,
     normalize_faq_data,
+    queue_email,
     save_faq_meta,
     save_job_payload,
     schedule_interview,
@@ -127,6 +130,11 @@ def _interview_message(name: str, job_title: str, at: str) -> str:
     )
 
 
+def _on_render() -> bool:
+    """Render blocks outbound SMTP on free services; email is relayed by the bot."""
+    return bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
+
+
 def _send_interview_email(
     settings: AdminSettings, to: str, subject: str, body: str
 ) -> tuple[bool, str]:
@@ -134,6 +142,23 @@ def _send_interview_email(
         return False, "No valid email address on file."
     if not (settings.smtp_host and settings.smtp_user and settings.smtp_pass):
         return False, "SMTP is not configured in .env (SMTP_HOST, SMTP_USER, SMTP_PASS)."
+    if _on_render():
+        try:
+            email_id = queue_email(to, subject, body, settings.db_path)
+        except Exception:
+            log.exception("could not queue interview email")
+            return False, "Could not queue email for delivery."
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            item = get_queued_email(email_id, settings.db_path)
+            if item and item["status"] == "sent":
+                return True, ""
+            if item and item["status"] == "failed":
+                log.error("queued interview email #%s failed: %s", email_id, item["error"])
+                return False, "Could not send email. Check the SMTP settings."
+            time.sleep(0.4)
+        # Still pending: the bot will deliver it as soon as it is running.
+        return True, ""
     try:
         send_email(to, subject, body, settings)
         return True, ""

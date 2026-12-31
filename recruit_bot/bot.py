@@ -7,12 +7,12 @@ from telegram import BotCommand, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
 from recruit_bot.config import BotSettings, TZ, load_bot_settings
-from recruit_bot.db import import_people, init_db, migrate_answers
+from recruit_bot.db import import_people, init_db, migrate_answers, reset_stale_emails
 from recruit_bot.handlers.admin import addslot, book, decide, export, report
 from recruit_bot.handlers.apply import build_application_handler
 from recruit_bot.handlers.faq import admin_reply, faq
 from recruit_bot.handlers.start import ask_help, cmd_contact, cmd_history, cmd_hr, cmd_job, job_list, job_view, start
-from recruit_bot.jobs import campaign, remind_interviews, weekly
+from recruit_bot.jobs import campaign, deliver_emails, remind_interviews, weekly
 
 
 async def _set_bot_commands(app) -> None:
@@ -56,6 +56,7 @@ def build_app(settings: BotSettings) -> Application:
     app.add_handler(CallbackQueryHandler(book, pattern=r"^slot:"))
 
     jobs = app.job_queue
+    jobs.run_repeating(deliver_emails, interval=3, first=2)
     jobs.run_repeating(campaign, interval=3600, first=10)
     jobs.run_repeating(remind_interviews, interval=3600, first=20)
     jobs.run_daily(weekly, time(9, 0, tzinfo=TZ), days=(1,))  # 1 = Monday
@@ -69,6 +70,7 @@ def main() -> None:
     configure_logging()
     settings = load_bot_settings()
     init_db(settings.db_path, faq_path=settings.faq_path)
+    reset_stale_emails(settings.db_path)
     migrate_answers(settings.db_path)
     import_people(settings.prereg_path, settings.db_path)
     app = build_app(settings)
