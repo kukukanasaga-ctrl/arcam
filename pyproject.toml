@@ -1,0 +1,13 @@
+[project]
+name = "recruit-bot"
+version = "1.0.0"
+description = "ARC Recruitment Telegram Bot and Admin Dashboard"
+requires-python = ">=3.11"
+dependencies = [
+    "python-telegram-bot[job-queue]>=21,<23",
+    "httpx",
+    "python-dotenv",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

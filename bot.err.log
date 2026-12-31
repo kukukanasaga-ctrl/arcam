@@ -1,0 +1,14 @@
+C:\Users\USER\Desktop\recruit-bot\recruit_bot\handlers\apply.py:481: PTBUserWarning: If 'per_message=False', 'CallbackQueryHandler' will not be tracked for every message. Read this FAQ entry to learn more about the per_* settings: https://github.com/python-telegram-bot/python-telegram-bot/wiki/Frequently-Asked-Questions#what-do-the-per_-settings-in-conversationhandler-do.
+  return ConversationHandler(
+INFO:apscheduler.scheduler:Adding job "campaign" (id: 3b42572deece44d896fd450b0ee7c652) tentatively -- it will be properly scheduled when the scheduler starts
+INFO:apscheduler.scheduler:Adding job "remind_interviews" (id: 8874f7a3372245a195cd3ca1a277dc71) tentatively -- it will be properly scheduled when the scheduler starts
+INFO:apscheduler.scheduler:Adding job "weekly" (id: d360b746d56548a5982451c432cffe1c) tentatively -- it will be properly scheduled when the scheduler starts
+INFO:apscheduler.scheduler:Added job "campaign" (id: 3b42572deece44d896fd450b0ee7c652) to job store "default"
+INFO:apscheduler.scheduler:Added job "remind_interviews" (id: 8874f7a3372245a195cd3ca1a277dc71) to job store "default"
+INFO:apscheduler.scheduler:Added job "weekly" (id: d360b746d56548a5982451c432cffe1c) to job store "default"
+INFO:apscheduler.scheduler:Scheduler started
+INFO:telegram.ext.Application:Application started
+INFO:apscheduler.executors.default:Running job "campaign (trigger: interval[1:00:00], next run at: 2026-12-30 09:28:22 UTC)" (id: 3b42572deece44d896fd450b0ee7c652, scheduled at 2026-12-30 08:28:22.764764+00:00)
+INFO:apscheduler.executors.default:Job "campaign (trigger: interval[1:00:00], next run at: 2026-12-30 09:28:22 UTC)" (id: 3b42572deece44d896fd450b0ee7c652) executed successfully
+INFO:apscheduler.executors.default:Running job "remind_interviews (trigger: interval[1:00:00], next run at: 2026-12-30 09:28:32 UTC)" (id: 8874f7a3372245a195cd3ca1a277dc71, scheduled at 2026-12-30 08:28:32.770164+00:00)
+INFO:apscheduler.executors.default:Job "remind_interviews (trigger: interval[1:00:00], next run at: 2026-12-30 09:28:32 UTC)" (id: 8874f7a3372245a195cd3ca1a277dc71) executed successfully

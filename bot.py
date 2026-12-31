@@ -1,0 +1,6 @@
+"""Entrypoint for running the Telegram recruitment bot."""
+
+from recruit_bot.bot import main
+
+if __name__ == "__main__":
+    main()

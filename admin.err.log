@@ -1,0 +1,8 @@
+2026-12-30 15:28:10,651 INFO Admin dashboard: http://localhost:8080
+2026-12-30 15:28:45,897 INFO HTTP Request: GET https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/getMe "HTTP/1.1 200 OK"
+2026-12-30 15:34:04,332 INFO HTTP Request: POST https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/sendMessage "HTTP/1.1 200 OK"
+2026-12-30 15:34:12,517 INFO interview scheduled app #3 at 2026-12-30 21:33 (tg=True mail=True)
+2026-12-30 15:34:13,159 INFO HTTP Request: GET https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/getMe "HTTP/1.1 200 OK"
+2026-12-30 15:34:41,638 INFO HTTP Request: POST https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/sendMessage "HTTP/1.1 200 OK"
+2026-12-30 15:34:48,095 INFO HTTP Request: POST https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/sendMessage "HTTP/1.1 200 OK"
+2026-12-30 15:34:52,477 INFO HTTP Request: POST https://api.telegram.org/bot8780761646:AAHAhyq9fNBdTUqNWgPdS9gVtCVxLoDjYmY/sendMessage "HTTP/1.1 200 OK"
