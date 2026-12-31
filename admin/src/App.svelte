@@ -703,14 +703,10 @@
 </script>
 
 {#if !loaded}
-  <main class="login-shell">
+  <main class="login-page">
     <div class="login-topbar">
       <ThemeToggle {theme} onToggle={toggleTheme} />
     </div>
-    <header class="login-header">
-      <h1>ARC <span>Recruitment Admin</span></h1>
-      <div class="sub">Manage applicants, job details, and FAQ.</div>
-    </header>
     <Login {busy} {error} onLogin={handleLogin} />
   </main>
 {:else}
