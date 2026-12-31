@@ -65,6 +65,13 @@ async def _send_job_list(msg, jobs: list[dict]) -> None:
     await msg.reply_text(_job_list_text(jobs), reply_markup=job_list_kb(jobs))
 
 
+WELCOME_TEXT = "Hello, Welcome to ARC, what can I help you?"
+
+
+def welcome_kb() -> Kb:
+    return Kb([[Btn("Job", callback_data="job:list")]])
+
+
 async def start(u, ctx) -> None:
     settings: BotSettings = ctx.bot_data["settings"]
     if ctx.args:
@@ -84,20 +91,8 @@ async def start(u, ctx) -> None:
                 "UPDATE people SET chat_id=? WHERE token=? AND chat_id IS NULL",
                 (u.effective_chat.id, arg),
             )
-    active_jobs = list_jobs(settings.db_path, active_only=True)
-    if len(active_jobs) > 1:
-        ctx.user_data.pop("active_job_id", None)
-        await _send_job_list(u.message, active_jobs)
-        return
-    if len(active_jobs) == 1:
-        job = active_jobs[0]
-        ctx.user_data["active_job_id"] = job["id"]
-        text = job["description"] or get_job_description(settings.db_path)
-        await u.message.reply_text(text, reply_markup=job_detail_kb(job["id"], show_back=False))
-        return
-    await u.message.reply_text(
-        get_job_description(settings.db_path), reply_markup=job_detail_kb(None, show_back=False)
-    )
+    ctx.user_data.pop("active_job_id", None)
+    await u.message.reply_text(WELCOME_TEXT, reply_markup=welcome_kb())
 
 
 async def job_list(u, ctx) -> None:
@@ -106,10 +101,11 @@ async def job_list(u, ctx) -> None:
     await cq.answer()
     active_jobs = list_jobs(settings.db_path, active_only=True)
     if not active_jobs:
+        text = get_job_description(settings.db_path)
         try:
-            await cq.message.delete()
+            await cq.edit_message_text(text)
         except Exception:
-            await cq.edit_message_text(get_job_description(settings.db_path))
+            await cq.message.reply_text(text)
         return
     if len(active_jobs) == 1:
         job = active_jobs[0]
@@ -121,10 +117,11 @@ async def job_list(u, ctx) -> None:
             await cq.message.reply_text(text, reply_markup=job_detail_kb(job["id"], show_back=False))
         return
     ctx.user_data.pop("active_job_id", None)
+    text = _job_list_text(active_jobs)
     try:
-        await cq.message.delete()
+        await cq.edit_message_text(text, reply_markup=job_list_kb(active_jobs))
     except Exception:
-        await cq.edit_message_text(_job_list_text(active_jobs), reply_markup=job_list_kb(active_jobs))
+        await cq.message.reply_text(text, reply_markup=job_list_kb(active_jobs))
 
 
 async def job_view(u, ctx) -> None:
