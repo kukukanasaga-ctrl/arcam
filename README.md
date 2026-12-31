@@ -237,9 +237,9 @@ Notes:
 - A free Render web service sleeps after 15 idle minutes. The first request
   after sleep takes about one minute.
 - Render free web services block outbound SMTP ports (25, 465, 587). Interview
-  emails requested from the admin API are stored in the `email_outbox` table and
-  delivered by the bot process, which sends them over SMTP. Keep the bot running
-  for email delivery.
+  emails requested from the admin API are queued in the `email_outbox` table and
+  delivered within a few seconds by the bot process, which sends them over SMTP.
+  Keep the bot running so queued emails are delivered.
 - Background workers need a paid instance on Render (Starter plan).
 - The Connectors page writes values to the `.env` file. On Render this file is
   temporary and is lost on redeploy. Set those values in the Render Dashboard

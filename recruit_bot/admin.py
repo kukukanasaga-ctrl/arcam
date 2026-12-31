@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import threading
-import time
 from urllib.parse import parse_qs, unquote, urlparse
 
 from recruit_bot import realtime as supabase_realtime
@@ -30,7 +29,6 @@ from recruit_bot.db import (
     get_job_payload,
     get_open_slots,
     get_overview,
-    get_queued_email,
     init_db,
     list_apps,
     list_jobs,
@@ -148,16 +146,7 @@ def _send_interview_email(
         except Exception:
             log.exception("could not queue interview email")
             return False, "Could not queue email for delivery."
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            item = get_queued_email(email_id, settings.db_path)
-            if item and item["status"] == "sent":
-                return True, ""
-            if item and item["status"] == "failed":
-                log.error("queued interview email #%s failed: %s", email_id, item["error"])
-                return False, "Could not send email. Check the SMTP settings."
-            time.sleep(0.4)
-        # Still pending: the bot will deliver it as soon as it is running.
+        log.info("queued interview email #%s for %s", email_id, to)
         return True, ""
     try:
         send_email(to, subject, body, settings)
