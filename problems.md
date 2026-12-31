@@ -15,13 +15,14 @@ This file lists the problems we ran into while connecting the ARC Recruitment Bo
 - Symptom: `render services update ... --env-var` failed with "unknown flag: --env-var". `render env` does not exist.
 - Root cause: Render CLI v2.46.1 has no command for environment variables.
 - Workaround: set every variable in the Render Dashboard (Environment tab) at https://dashboard.render.com/web/srv-dcr47en40ujc73e7td90. After saving, Render redeploys on its own. Alternatively, use the Render REST API (`GET`/`PUT https://api.render.com/v1/services/{serviceId}/env-vars`) with the CLI's API key from `~/.render/cli.yaml`.
-- Verified: `GET /v1/services/srv-dcr47en40ujc73e7td90/env-vars` returns `[]` — the service currently has zero environment variables.
+- Resolved: set 18 env vars with `PUT https://api.render.com/v1/services/srv-dcr47en40ujc73e7td90/env-vars` using the CLI token. Pushed commit `f602efd`; Render auto-deployed `dep-dcr4ss3ncjis73e4abo0` and it is `live`. `GET https://recruit-admin.onrender.com/api/health` returns `{"ok": true, "db": "postgres"}` and authenticated `/api/*` endpoints return 200.
 
 ## 3. Render CLI mangles the health-check path
 
 - Symptom: every update reported `healthCheckPath: "C:/Program Files/Git/api/health"` instead of `/api/health`.
 - Root cause: Git Bash turns a leading `/api/...` into a Windows path. `--health-check-path /api/health` was converted to `C:/Program Files/Git/api/health`.
 - Fix: the earlier retries in Git Bash never fixed it; they kept writing the mangled path. Running the same update from PowerShell (no MSYS path conversion) set it correctly, and `services get` confirmed `healthCheckPath: "/api/health"`. In Git Bash, use `MSYS_NO_PATHCONV=1` with the command.
+- Resolved: health check path is now `/api/health` on the live service.
 - Note: even with the wrong path, the build succeeded and the only runtime failure was the missing password.
 
 ## 4. Render used Python 3.14 and psycopg binary wheels
@@ -104,11 +105,20 @@ This file lists the problems we ran into while connecting the ARC Recruitment Bo
 - Fixed `config.py` and `admin_server.py` so a missing password does not crash with a confusing message.
 - Cleaned up temporary files from the repo root.
 
-## What is still open
+## 16. Vercel build lacked `VITE_API_BASE_URL`
 
-- Set `ADMIN_PASSWORD` and the rest of the variables in the Render Dashboard (or via the Render API), then commit/push the local fixes and redeploy. Check `/api/health` returns `{"ok":true,"db":"postgres"}`. As of 2026-12-31 12:36 UTC the service still has 0 env vars, no new deploy has been triggered, and `/api/health` times out because the service is down.
-- Set `VITE_API_BASE_URL` in Vercel (already done) and confirm login works.
-- Decide whether to run the Telegram bot on Render as a worker (paid starter plan) or keep it local.
-- Optional: update `render.yaml` to include `SUPABASE_SERVICE_ROLE_KEY` alias and `SUPABASE_JWKS_URL`.
-- Remove leftover untracked files (`admin/.gitignore` is new; review before commit).
-- `problems.md` itself is untracked.
+- Date: 2026-12-31.
+- Symptom: the deployed dashboard bundle had no `recruit-admin.onrender.com` URL, so `API_BASE` was empty and requests went to the Vercel origin instead of Render.
+- Root cause: the Vercel project only had `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; `VITE_API_BASE_URL` was never saved there.
+- Fix: added `VITE_API_BASE_URL=https://recruit-admin.onrender.com` to Production, Preview, and Development with `vercel env add`, then redeployed with `vercel --prod --yes`. The new bundle contains the Render URL.
+
+## Current status (2026-12-31)
+
+- Render admin API `recruit-admin`: live at https://recruit-admin.onrender.com (deploy `dep-dcr4ss3ncjis73e4abo0`, commit `f602efd`). `/api/health` returns `{"ok": true, "db": "postgres"}`.
+- Vercel dashboard: live at https://recruit-admin-six.vercel.app, rebuilt with the Render API base URL. CORS from that origin returns 204/200.
+- Telegram bot: running locally in the background (`python bot.py`, logs in `%TEMP%\recruit-bot*.log`). Not on Render.
+- Still optional / open:
+  - Run the bot 24/7 on Render as a paid worker (`recruit-bot` in `render.yaml`) if the PC cannot stay on.
+  - `ADMIN_AUTH_EMAILS` is unset in Render, so any authenticated Supabase user can sign in (signup is disabled).
+  - Tracked log files (`bot.log`, `bot.err.log`, etc.) contain old bot-token URLs; rotate the bot token and purge/untrack them.
+  - Update `render.yaml` with `SUPABASE_SERVICE_ROLE_KEY` alias and `SUPABASE_JWKS_URL` (only used as reference; the live service was created via CLI).
