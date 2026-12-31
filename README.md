@@ -33,7 +33,6 @@ recruit-bot/
 ├── recruit_bot/
 │   ├── config.py           # Paths and environment validation
 │   ├── db.py               # SQLite/Postgres schema and queries
-│   ├── auth.py             # Supabase Auth token check
 │   ├── storage.py          # Supabase Storage archive helpers
 │   ├── realtime.py         # Supabase Realtime setup and status
 │   ├── content.py          # Bilingual texts and labels
@@ -84,11 +83,11 @@ Run these steps once from the project root.
    | `GROQ_API_KEY` | Bot | Groq API key |
    | `OPEN_DATE` | Bot | Format `YYYY-MM-DD` |
    | `DEADLINE` | Bot | Format `YYYY-MM-DD` |
+   | `ADMIN_EMAIL` | Admin | Login email for the dashboard (comma-separated allowed) |
    | `ADMIN_PASSWORD` | Admin | Login password for the dashboard |
    | `ADMIN_PORT` | Admin | Default is `8080` |
    | `DATABASE_URL` | Optional | Supabase Postgres pooled URL. Empty means local SQLite |
-   | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Optional | Supabase Auth, Storage, and Realtime |
-   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Optional | Public values for the dashboard build |
+   | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Optional | Supabase Storage and Realtime |
    | `ADMIN_CORS_ORIGIN` | Optional | Browser origins allowed to call the admin API |
    | `GROQ_MODEL` | Bot | Default is `openai/gpt-oss-120b` |
    | `COHORTS_URL`, `SMTP_*`, `FACEBOOK_*`, `LINKEDIN_*` | Optional | Can stay empty |
@@ -125,7 +124,7 @@ The bot starts polling Telegram. Keep the terminal open.
 .venv/Scripts/python.exe admin_server.py
 ```
 
-Then open http://localhost:8080 and log in with `ADMIN_PASSWORD`.
+Then open http://localhost:8080 and log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 ### Windows quick start scripts
 
@@ -171,7 +170,7 @@ Admin (only for `ADMIN_CHAT_ID`):
 
 Services used:
 
-- **Supabase** — Postgres database, Auth, Storage, and Realtime.
+- **Supabase** — Postgres database, Storage, and Realtime.
 - **Render** — `recruit-admin` web service (admin API) and `recruit-bot` worker (Telegram polling and scheduled jobs).
 - **Vercel** — static Svelte admin dashboard (`admin/`), which calls the Render admin API.
 
@@ -191,26 +190,19 @@ uses Postgres instead of `data/recruit.db`. Tests always use SQLite.
    - `service_role` / secret key → `SUPABASE_SERVICE_ROLE_KEY`
    - `SUPABASE_JWT_SECRET` is only needed for old projects that sign tokens
      with HS256. New projects use JWKS (ES256) and need no extra value.
-4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the same URL and
-   anon key (public values used by the dashboard build).
-
 ### 2. Supabase services used by the app
 
-- **Auth**: Go to **Authentication > Users** and add an admin user (email and
-  password). Turn off public sign-up in **Authentication > Providers > Email**
-  if you want only invited admins. The dashboard's “Supabase account” tab uses
-  this user.
 - **Storage**: The app uses a private bucket named `uploads` (change with
   `SUPABASE_STORAGE_BUCKET`). The admin server creates it automatically on the
   first export or status check. Archived CSV exports go to `exports/`.
 - **Realtime**: On startup, the admin server adds `apps` and `messages` to the
-  `supabase_realtime` publication and adds a read policy for signed-in users.
-  Live updates in the dashboard work when you log in with a Supabase account.
-  The admin password login still works for API calls, but not for live updates.
+  `supabase_realtime` publication and adds a read policy for authenticated
+  users. The dashboard does not use Supabase Auth; it logs in with
+  `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 - **Postgres**: Tables are created at startup. Existing data from a local
   `data/recruit.db` is not copied automatically.
 
-The admin API serves `/api/supabase/status` to check all four services.
+The admin API serves `/api/supabase/status` to check Postgres, Storage, and Realtime.
 
 ### Move data from Neon (optional)
 
@@ -230,8 +222,8 @@ and `DATABASE_URL_UNPOOLED` at Supabase.
    worker.
 3. Fill in the secret environment variables that Render asks for:
    `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `SUPABASE_URL`,
-   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_PASSWORD`,
-   `BOT_TOKEN`, `ADMIN_CHAT_ID`, `GROQ_API_KEY`, `OPEN_DATE`, `DEADLINE`, and
+   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAIL`,
+   `ADMIN_PASSWORD`, `BOT_TOKEN`, `ADMIN_CHAT_ID`, `GROQ_API_KEY`, `OPEN_DATE`, `DEADLINE`, and
    the optional SMTP or social values you need. Use the same `DATABASE_URL` for
    both services.
 4. After the Vercel deploy gives you a URL, set `ADMIN_CORS_ORIGIN` on the
@@ -254,19 +246,17 @@ Notes:
 1. In Vercel, choose **Add New Project** and import the repo.
 2. Set **Root Directory** to `admin`. The framework is Vite, from
    `admin/vercel.json`.
-3. Add these environment variables for Production and Preview:
+3. Add this environment variable for Production and Preview:
    - `VITE_API_BASE_URL` — URL of the `recruit-admin` Render service, for
      example `https://recruit-admin.onrender.com`
-   - `VITE_SUPABASE_URL` — your Supabase project URL
-   - `VITE_SUPABASE_ANON_KEY` — your Supabase anon / publishable key
 4. Deploy. Then put the Vercel URL in `ADMIN_CORS_ORIGIN` on Render and
    redeploy the admin service if you did not set it yet.
 
 ### Run locally against Supabase (optional)
 
 Put the Supabase strings in `.env` as `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
-`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and the two
-`VITE_SUPABASE_*` values. Start the bot and admin server as usual.
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`. Start the
+bot and admin server as usual.
 
 ## Tests
 

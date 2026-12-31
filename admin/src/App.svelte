@@ -1,8 +1,6 @@
 <script>
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { createApiClient } from './lib/api.js';
-  import { startLiveSubscription } from './lib/realtime.js';
-  import { supabase } from './lib/supabase.js';
   import Login from './lib/Login.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import ThemeToggle from './lib/ThemeToggle.svelte';
@@ -50,6 +48,7 @@
 
   let theme = $state(initialTheme());
   let key = $state(sessionStorage.getItem('admin_key') || '');
+  let email = $state(sessionStorage.getItem('admin_email') || '');
   let loaded = $state(false);
   let busy = $state(false);
   let error = $state('');
@@ -105,57 +104,12 @@
   });
 
   let searchTimer;
-  let liveStatus = $state('');
-  let liveStops = [];
-  let liveRefreshTimer;
 
   const { api, download } = createApiClient({
     getKey: () => key,
+    getEmail: () => email,
     onUnauthorized: logout,
   });
-
-  function stopLiveUpdates() {
-    clearTimeout(liveRefreshTimer);
-    for (const stop of liveStops) {
-      try {
-        stop();
-      } catch {}
-    }
-    liveStops = [];
-    liveStatus = '';
-  }
-
-  function startLiveUpdates() {
-    stopLiveUpdates();
-    const refreshApps = () => {
-      clearTimeout(liveRefreshTimer);
-      liveRefreshTimer = setTimeout(() => {
-        Promise.all([loadOverview(), loadApps(), loadAppDirectory()]).catch((e) => {
-          error = e.message;
-        });
-      }, 250);
-    };
-    liveStops.push(
-      startLiveSubscription({
-        name: 'apps',
-        token: key,
-        onChange: refreshApps,
-        onStatus: (s) => {
-          if (s !== 'error') liveStatus = s;
-        },
-      }),
-    );
-    liveStops.push(
-      startLiveSubscription({
-        name: 'messages',
-        token: key,
-        onChange: () => {
-          loadMessages().catch(() => {});
-        },
-        onStatus: () => {},
-      }),
-    );
-  }
 
   function toggleTheme() {
     theme = theme === 'dark' ? 'light' : 'dark';
@@ -280,29 +234,28 @@
     try {
       await Promise.all([loadOverview(), loadApps(), loadContent(), loadMessages(), loadAppDirectory()]);
       loaded = true;
-      startLiveUpdates();
     } catch (e) {
       error = e.message;
     }
     busy = false;
   }
 
-  async function handleLogin(pw) {
-    if (!pw) {
-      error = 'Type the admin password.';
+  async function handleLogin(mail, pw) {
+    clearFlash();
+    if (!mail || !pw) {
+      error = 'Type your admin email and password.';
       return;
     }
+    email = mail;
     key = pw;
+    sessionStorage.setItem('admin_email', email);
     sessionStorage.setItem('admin_key', key);
     await loadAll();
   }
 
   function logout() {
-    stopLiveUpdates();
-    try {
-      supabase?.auth.signOut();
-    } catch {}
     key = '';
+    email = '';
     loaded = false;
     overview = null;
     apps = [];
@@ -320,6 +273,7 @@
     faqWarnings = [];
     contentEditing = false;
     sessionStorage.removeItem('admin_key');
+    sessionStorage.removeItem('admin_email');
   }
 
   async function selectView(next) {
@@ -744,10 +698,8 @@
   );
 
   onMount(() => {
-    if (key) loadAll();
+    if (key && email) loadAll();
   });
-
-  onDestroy(stopLiveUpdates);
 </script>
 
 {#if !loaded}
@@ -783,13 +735,6 @@
           </div>
         </header>
       {/if}
-      {#if liveStatus}
-        <div class="live-pill" title="Supabase Realtime live updates">
-          <span class="status-dot"></span>
-          {liveStatus === 'live' ? 'Live updates on' : `Live: ${liveStatus}`}
-        </div>
-      {/if}
-
       {#if view === 'overview'}
         <Overview
           {overview}

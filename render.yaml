@@ -27,7 +27,7 @@ services:
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: uploads
-      - key: ADMIN_AUTH_EMAILS
+      - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false

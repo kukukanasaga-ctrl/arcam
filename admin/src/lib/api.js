@@ -1,25 +1,22 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
-function isJwt(value) {
-  return typeof value === 'string' && value.split('.').length === 3;
-}
-
-export function createApiClient({ getKey, onUnauthorized }) {
+export function createApiClient({ getKey, getEmail, onUnauthorized }) {
   async function request(path, opts = {}) {
     const key = getKey();
+    const email = getEmail();
     const res = await fetch(`${API_BASE}${path}`, {
       ...opts,
       headers: {
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
         ...(key ? { 'X-Admin-Key': key } : {}),
-        ...(isJwt(key) ? { Authorization: `Bearer ${key}` } : {}),
+        ...(email ? { 'X-Admin-Email': email } : {}),
         ...(opts.headers || {}),
       },
     });
     if (res.status === 401) {
       const data = await res.json().catch(() => ({}));
       onUnauthorized();
-      throw new Error(data.error || 'Wrong password.');
+      throw new Error(data.error || 'Wrong email or password.');
     }
     return res;
   }

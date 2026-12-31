@@ -61,6 +61,7 @@ class BotSettings:
 class AdminSettings:
     password: str
     port: int
+    admin_email: str = ""
     db_path: Path = DB_PATH
     dist_dir: Path = ADMIN_DIST
     faq_path: Path = FAQ_PATH
@@ -125,6 +126,7 @@ def load_admin_settings() -> AdminSettings:
         )
     return AdminSettings(
         password=password,
+        admin_email=os.getenv("ADMIN_EMAIL", "").strip().lower(),
         port=int(port_raw or str(DEFAULT_ADMIN_PORT)),
         bot_token=os.getenv("BOT_TOKEN", "").strip(),
         open_date=_optional_date("OPEN_DATE"),

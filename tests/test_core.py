@@ -101,6 +101,7 @@ class CoreTests(unittest.TestCase):
 
         settings = AdminSettings(
             password="secret",
+            admin_email="admin@example.com",
             port=0,
             db_path=self.db_path,
             dist_dir=dist,
@@ -112,7 +113,7 @@ class CoreTests(unittest.TestCase):
         port = server.server_address[1]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        headers = {"X-Admin-Key": "secret"}
+        headers = {"X-Admin-Key": "secret", "X-Admin-Email": "admin@example.com"}
 
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as resp:
@@ -123,6 +124,18 @@ class CoreTests(unittest.TestCase):
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/api/job")
             self.assertEqual(ctx.exception.code, 401)
             ctx.exception.close()
+
+            # Password without the configured admin email is rejected
+            for bad_headers in (
+                {"X-Admin-Key": "secret"},
+                {"X-Admin-Key": "secret", "X-Admin-Email": "other@example.com"},
+                {"X-Admin-Key": "wrong", "X-Admin-Email": "admin@example.com"},
+            ):
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/overview", headers=bad_headers)
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req)
+                self.assertEqual(ctx.exception.code, 401)
+                ctx.exception.close()
 
             # Overview
             req = urllib.request.Request(f"http://127.0.0.1:{port}/api/overview", headers=headers)

@@ -11,7 +11,6 @@ import re
 import threading
 from urllib.parse import parse_qs, unquote, urlparse
 
-from recruit_bot import auth as supabase_auth
 from recruit_bot import realtime as supabase_realtime
 from recruit_bot import storage as supabase_storage
 from recruit_bot.config import AdminSettings, TZ, load_admin_settings, update_env_file
@@ -107,10 +106,6 @@ def _supabase_status(settings: AdminSettings) -> dict:
         db_status["detail"] = str(exc)[:200]
     return {
         "postgres": db_status,
-        "auth": {
-            "configured": supabase_auth.is_configured(),
-            "ok": supabase_auth.is_configured(),
-        },
         "objectStorage": supabase_storage.status(),
         "realtime": supabase_realtime.status(settings.db_path),
     }
@@ -268,7 +263,7 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
             self.send_header("Access-Control-Allow-Origin", origin)
             if origin != "*":
                 self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key, X-Admin-Email")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 
         def do_OPTIONS(self) -> None:
@@ -289,15 +284,14 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
 
         def _is_authed(self) -> bool:
             provided = self.headers.get("X-Admin-Key", "")
-            if settings.password and provided and hmac.compare_digest(provided, settings.password):
-                return True
-            auth_header = self.headers.get("Authorization", "")
-            if auth_header.lower().startswith("bearer "):
-                claims = supabase_auth.verify_token(auth_header[7:].strip())
-                if claims:
-                    self._auth_claims = claims
-                    return True
-            return False
+            if not (settings.password and provided and hmac.compare_digest(provided, settings.password)):
+                return False
+            allowed = [item.strip().lower() for item in settings.admin_email.split(",") if item.strip()]
+            if allowed:
+                email = (self.headers.get("X-Admin-Email") or "").strip().lower()
+                if email not in allowed:
+                    return False
+            return True
 
         def _read_json_body(self, max_bytes: int = 100_000) -> tuple[dict | None, tuple[int, str] | None]:
             try:
@@ -316,7 +310,7 @@ def make_handler(settings: AdminSettings) -> type[BaseHTTPRequestHandler]:
 
         def _require_auth(self) -> bool:
             if not self._is_authed():
-                self.send_json(401, {"error": "Wrong password."})
+                self.send_json(401, {"error": "Wrong email or password."})
                 return False
             return True
 
